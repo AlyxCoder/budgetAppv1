@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Full Body Routine - Interval Timer</title>
+  <style>
+    :root {
+      --bg-color: #0f172a;
+      --card-bg: #1e293b;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --work-color: #10b981;
+      --rest-color: #3b82f6;
+      --accent: #f59e0b;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      background: var(--bg-color);
+      color: var(--text-main);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 1rem;
+    }
+
+    .card {
+      background: var(--card-bg);
+      border-radius: 20px;
+      padding: 2rem;
+      max-width: 480px;
+      width: 100%;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+      text-align: center;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 0.35rem 1rem;
+      border-radius: 9999px;
+      font-size: 0.875rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      margin-bottom: 1rem;
+    }
+
+    .badge.work { background: rgba(16, 185, 129, 0.2); color: var(--work-color); }
+    .badge.rest { background: rgba(59, 130, 246, 0.2); color: var(--rest-color); }
+    .badge.ready { background: rgba(245, 158, 11, 0.2); color: var(--accent); }
+
+    .timer-display {
+      font-size: 5rem;
+      font-weight: 800;
+      line-height: 1;
+      margin: 0.5rem 0 1.5rem;
+    }
+
+    .exercise-title {
+      font-size: 1.6rem;
+      font-weight: 700;
+      min-height: 2.2rem;
+    }
+
+    .exercise-tip {
+      font-size: 0.95rem;
+      color: var(--text-muted);
+      min-height: 2.8rem;
+      margin-top: 0.4rem;
+      line-height: 1.4;
+    }
+
+    .next-up {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      margin-top: 1rem;
+      padding-top: 1rem;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .controls {
+      display: flex;
+      gap: 0.75rem;
+      margin-top: 1.5rem;
+    }
+
+    button {
+      flex: 1;
+      padding: 0.85rem;
+      font-size: 1rem;
+      font-weight: 600;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+
+    button:active {
+      opacity: 0.8;
+    }
+
+    .btn-primary { background: var(--work-color); color: #fff; }
+    .btn-secondary { background: #334155; color: #fff; }
+
+    .progress-bar-container {
+      width: 100%;
+      height: 6px;
+      background: #334155;
+      border-radius: 3px;
+      margin-top: 1.5rem;
+      overflow: hidden;
+    }
+
+    .progress-bar {
+      height: 100%;
+      background: var(--work-color);
+      width: 0%;
+      transition: width 0.3s;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <div id="statusBadge" class="badge ready">READY</div>
+    <div id="timerDisplay" class="timer-display">00</div>
+    <h2 id="currentExercise" class="exercise-title">11-Exercise Circuit</h2>
+    <p id="currentTip" class="exercise-tip">Press Start to begin warm-up countdown</p>
+
+    <div class="progress-bar-container">
+      <div id="progressBar" class="progress-bar"></div>
+    </div>
+
+    <div id="nextUp" class="next-up">First up: <strong>Push-ups</strong></div>
+
+    <div class="controls">
+      <button id="startBtn" class="btn-primary" onclick="toggleTimer()">Start</button>
+      <button class="btn-secondary" onclick="resetTimer()">Reset</button>
+    </div>
+  </div>
+
+  <script>
+    const WORKOUT = [
+      { name: "Push-ups", tip: "Keep body straight, lower chest to floor." },
+      { name: "Pike Push-ups", tip: "Hips high in inverted V, head lowers toward floor." },
+      { name: "Tricep Dips", tip: "Sit on chair edge, slide off, bend elbows to lower body." },
+      { name: "Plank", tip: "Forearms down, hold straight body line, don't sag hips." },
+      { name: "Doorframe / Towel Rows", tip: "Lean back with straight arms, pull chest to frame." },
+      { name: "Superman Holds", tip: "Lie face down, lift arms, chest, and legs simultaneously." },
+      { name: "Dead Bug", tip: "Opposite arm and leg extend, keep lower back flat." },
+      { name: "Bodyweight Squats", tip: "Feet shoulder-width, hips back, thighs parallel." },
+      { name: "Lunges", tip: "Step forward, lower until both knees bend ~90°." },
+      { name: "Glute Bridges", tip: "Feet flat, drive through heels and squeeze glutes high." },
+      { name: "Calf Raises", tip: "Rise up onto toes as high as possible, lower slowly." }
+    ];
+
+    const WORK_TIME = 40;
+    const REST_TIME = 20;
+    const PREP_TIME = 5;
+
+    let currentIndex = 0;
+    let phase = "prep"; // "prep", "work", "rest", "done"
+    let timeLeft = PREP_TIME;
+    let timerInterval = null;
+    let isRunning = false;
+
+    // Web Audio Synthesizer for Beeps
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    function playBeep(frequency = 600, duration = 0.15) {
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(frequency, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    }
+
+    function speak(text) {
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.rate = 1.0;
+        window.speechSynthesis.speak(utterance);
+      }
+    }
+
+    function updateUI() {
+      const badge = document.getElementById("statusBadge");
+      const timerDisplay = document.getElementById("timerDisplay");
+      const title = document.getElementById("currentExercise");
+      const tip = document.getElementById("currentTip");
+      const nextUp = document.getElementById("nextUp");
+      const progressBar = document.getElementById("progressBar");
+
+      timerDisplay.textContent = timeLeft < 10 ? "0" + timeLeft : timeLeft;
+
+      const progressPercent = (currentIndex / WORKOUT.length) * 100;
+      progressBar.style.width = `${progressPercent}%`;
+
+      if (phase === "prep") {
+        badge.className = "badge ready";
+        badge.textContent = "GET READY";
+        title.textContent = WORKOUT[0].name;
+        tip.textContent = WORKOUT[0].tip;
+        nextUp.textContent = `Starting in ${timeLeft}s...`;
+      } else if (phase === "work") {
+        badge.className = "badge work";
+        badge.textContent = `WORK • ${currentIndex + 1}/${WORKOUT.length}`;
+        title.textContent = WORKOUT[currentIndex].name;
+        tip.textContent = WORKOUT[currentIndex].tip;
+        const next = WORKOUT[currentIndex + 1];
+        nextUp.innerHTML = next ? `Next: <strong>${next.name}</strong>` : "Final Exercise!";
+      } else if (phase === "rest") {
+        badge.className = "badge rest";
+        badge.textContent = "REST";
+        title.textContent = "Take a Breath";
+        tip.textContent = "Shake it out and get into position.";
+        const next = WORKOUT[currentIndex + 1];
+        nextUp.innerHTML = next ? `Next up: <strong>${next.name}</strong>` : "Almost done!";
+      } else if (phase === "done") {
+        badge.className = "badge work";
+        badge.textContent = "COMPLETE";
+        title.textContent = "Workout Finished!";
+        tip.textContent = "Great job completing all 11 exercises.";
+        nextUp.textContent = "Take time to stretch and hydrate.";
+        progressBar.style.width = "100%";
+      }
+    }
+
+    function tick() {
+      // Countdown audio cues at 3, 2, 1
+      if (timeLeft <= 3 && timeLeft > 0) {
+        playBeep(440, 0.1);
+      }
+
+      if (timeLeft > 0) {
+        timeLeft--;
+        updateUI();
+        return;
+      }
+
+      // State transitions
+      if (phase === "prep") {
+        phase = "work";
+        timeLeft = WORK_TIME;
+        playBeep(880, 0.3);
+        speak(`Go! ${WORKOUT[currentIndex].name}`);
+      } else if (phase === "work") {
+        if (currentIndex === WORKOUT.length - 1) {
+          phase = "done";
+          timeLeft = 0;
+          clearInterval(timerInterval);
+          isRunning = false;
+          document.getElementById("startBtn").textContent = "Start";
+          playBeep(1000, 0.5);
+          speak("Workout complete! Great work.");
+        } else {
+          phase = "rest";
+          timeLeft = REST_TIME;
+          playBeep(440, 0.25);
+          speak(`Rest. Next up: ${WORKOUT[currentIndex + 1].name}`);
+        }
+      } else if (phase === "rest") {
+        currentIndex++;
+        phase = "work";
+        timeLeft = WORK_TIME;
+        playBeep(880, 0.3);
+        speak(`Go! ${WORKOUT[currentIndex].name}`);
+      }
+
+      updateUI();
+    }
+
+    function toggleTimer() {
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+
+      const btn = document.getElementById("startBtn");
+      if (isRunning) {
+        clearInterval(timerInterval);
+        isRunning = false;
+        btn.textContent = "Resume";
+      } else {
+        if (phase === "done") resetTimer();
+        isRunning = true;
+        btn.textContent = "Pause";
+        if (phase === "prep" && timeLeft === PREP_TIME) {
+          speak(`Get ready for ${WORKOUT[0].name}`);
+        }
+        timerInterval = setInterval(tick, 1000);
+      }
+    }
+
+    function resetTimer() {
+      clearInterval(timerInterval);
+      isRunning = false;
+      currentIndex = 0;
+      phase = "prep";
+      timeLeft = PREP_TIME;
+      document.getElementById("startBtn").textContent = "Start";
+      updateUI();
+    }
+
+    updateUI();
+  </script>
+</body>
+</html>
